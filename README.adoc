@@ -34,25 +34,14 @@ crossing_number(k)        # 3
 alexander_polynomial(k)   # Dict(-1 => 1, 0 => -1, 1 => 1), that is t^-1 - 1 + t
 determinant(k)            # 3
 signature(k)              # -2
-
-b = from_braid_word("s1.s1.s1.s2")       # also a trefoil
-jones_polynomial(b.pd; wr=writhe(b))     # t + t^3 - t^4; keys are quarters of t
+jones_polynomial(k)       # t + t^3 - t^4; keys are quarters of t
+homfly_polynomial(k)      # 2a^-2 - a^-4 + a^-2 z^2; keys are (a, z) exponents
 ----
 
 == Known Problems
 
-These results are wrong today. The first two are recorded as broken tests.
-
-* `+jones_polynomial+` is wrong for `+trefoil()+`, `+cinquefoil()+` and braid words
-with negative generators, whose crossings list their arcs in the opposite order
-to the documented one.
-* `+signature+`, `+seifert_circles+` and `+seifert_matrix+` are wrong for diagrams
-built from positive braid words, for the same reason.
-* `+homfly_polynomial+` does not compute the HOMFLY-PT polynomial. It returns the
-Alexander coefficients in a two-variable form.
-* `+to_braid_word+` is a guess for any knot not built by `+from_braid_word+`.
-* `+from_dt+` and `+from_gauss+` give every crossing of an alternating code the same
-sign, so for 6_1, 6_2, 6_3, 7_6 and 7_7 only the determinant can be trusted.
+* For links, the sign of `+conway_polynomial+` is a convention and can differ from the
+sign given by the skein relation.
 
 == Features
 
@@ -62,8 +51,7 @@ links.
 JSON serialization.
 * *Classical invariants*: crossing number, writhe, linking number,
 signature, determinant.
-* *Polynomial invariants*: Alexander, Jones and Conway; HOMFLY-PT is a placeholder
-(see Known Problems).
+* *Polynomial invariants*: Alexander, Jones, Conway, and HOMFLY-PT.
 * *Seifert theory*: Seifert circles, Seifert matrix, braid index
 estimate.
 * *Reidemeister simplification*: R1, R2, R3 moves and combined
@@ -114,9 +102,9 @@ extension.
 |`+crossing_number(k)+` |Number of crossings in the stored diagram
 |`+writhe(k)+` |Sum of crossing signs
 |`+linking_number(link, a, b)+` |Linking number of components `+a+` and `+b+`
-|`+signature(k)+` |Knot signature (from Seifert matrix)
-|`+determinant(k)+` |Knot determinant (
-|det(V + V^T) |)
+|`+signature(k)+` |Knot signature (Gordon-Litherland formula)
+|`+determinant(k)+` |Knot determinant, the absolute value of the Alexander
+polynomial at -1
 |===
 
 === Polynomial Invariants
@@ -126,12 +114,13 @@ extension.
 |Function |Description
 |`+alexander_polynomial(k)+` |Alexander polynomial via Seifert matrix
 
-|`+jones_polynomial(pd; wr)+` |Jones polynomial via the Kauffman bracket; `+wr+` is the writhe
+|`+jones_polynomial(k)+` |Jones polynomial via the Kauffman bracket. For a planar
+diagram, pass the writhe: `+jones_polynomial(pd; wr)+`
 
 |`+conway_polynomial(k)+` |Conway polynomial (substitution from
 Alexander)
 
-|`+homfly_polynomial(k)+` |Placeholder, not the HOMFLY-PT polynomial
+|`+homfly_polynomial(k)+` |HOMFLY-PT polynomial via the skein relation
 |===
 
 === Seifert Theory

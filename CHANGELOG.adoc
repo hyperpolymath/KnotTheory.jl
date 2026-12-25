@@ -6,7 +6,10 @@ The format is based on https://keepachangelog.com/en/1.1.0/[Keep a
 Changelog]. This project adheres to
 https://semver.org/spec/v2.0.0.html[Semantic Versioning].
 
-=== [Unreleased]
+=== [2.0.0]
+
+Breaking: PD codes and several results change, so stored values must be rebuilt. See
+Changed and Fixed below.
 
 ==== Added
 
@@ -19,12 +22,28 @@ conversions
 
 ==== Fixed
 
+* Every crossing lists its arcs counter-clockwise. The built-in knots, negative
+braid generators and the Seifert smoothing used the opposite order, which made
+Jones and signature wrong for many diagrams
+* `+homfly_polynomial+` computes the HOMFLY-PT polynomial instead of rearranging the
+Alexander coefficients
+* `+to_braid_word+` returns a braid whose closure is the knot, by Vogel's algorithm
+* `+seifert_matrix+` returns a Seifert matrix for every diagram, by way of that braid
+* `+from_dt+` and `+from_gauss+` find the crossing signs from the planar embedding
+* Alexander and Conway polynomials of split links are zero
+* `+r1_simplify+` joins the arcs a kink leaves loose, and neither it nor
+`+r2_simplify+` drops an unlinked circle
 * DT codes of 6_1, 7_3, 7_4, 7_5, 7_6 and 7_7 in `+knot_table+`
-* Invariants other than Jones accept a `+Knot+`, as the README showed
+* Every invariant accepts a `+Knot+`, as the README showed
 * `+plot_pd+` no longer has its method overwritten by the CairoMakie extension
 
 ==== Changed
 
+* Arc tuples of `+trefoil()+`, `+figure_eight()+`, `+cinquefoil()+` and negative braid
+generators have their second and fourth entries swapped. PD codes saved with the old
+order must be rebuilt
+* DT and Gauss codes of more than 18 crossings, or without a planar diagram, throw
+an `+ArgumentError+`
 * Julia 1.10 is the oldest supported version, as AcceleratorGate requires it
 
 === [1.0.1]
