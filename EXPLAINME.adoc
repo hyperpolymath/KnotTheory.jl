@@ -157,7 +157,7 @@ are not yet operative.
 | Utility scripts for batch invariant computation over the built-in knot table.
 
 | `Project.toml`
-| Name `KnotTheory`, v1.0.1, MPL-2.0; deps: `AcceleratorGate`, `JSON3`,
+| Name `KnotTheory`, v2.0.0, MPL-2.0; deps: `AcceleratorGate`, `JSON3`,
   `LinearAlgebra`, `Graphs`, `Polynomials`; compat includes CairoMakie 0.11-0.13
   as a weak dep for `plot_pd`.
 

@@ -6,7 +6,10 @@ The format is based on https://keepachangelog.com/en/1.1.0/[Keep a
 Changelog]. This project adheres to
 https://semver.org/spec/v2.0.0.html[Semantic Versioning].
 
-=== [Unreleased]
+=== [2.0.0]
+
+Breaking: PD codes and several results change, so stored values must be rebuilt. See
+Changed and Fixed below.
 
 ==== Added
 
@@ -31,7 +34,7 @@ Alexander coefficients
 * `+r1_simplify+` joins the arcs a kink leaves loose, and neither it nor
 `+r2_simplify+` drops an unlinked circle
 * DT codes of 6_1, 7_3, 7_4, 7_5, 7_6 and 7_7 in `+knot_table+`
-* Invariants other than Jones accept a `+Knot+`, as the README showed
+* Every invariant accepts a `+Knot+`, as the README showed
 * `+plot_pd+` no longer has its method overwritten by the CairoMakie extension
 
 ==== Changed

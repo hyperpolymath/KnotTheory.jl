@@ -104,7 +104,7 @@ version = "1.12.0"
 deps = ["AcceleratorGate", "Graphs", "JSON3", "LinearAlgebra", "Polynomials"]
 path = "."
 uuid = "215268c9-7579-426e-8b7c-a3dc27acd339"
-version = "1.0.1"
+version = "2.0.0"
 
     [deps.KnotTheory.extensions]
     KnotTheoryCUDAExt = ["CUDA", "KernelAbstractions"]
