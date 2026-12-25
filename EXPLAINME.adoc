@@ -33,7 +33,7 @@ non-trivial for non-experts. No GUI diagram editor is provided.
 verifies:
 
 * `alexander_polynomial(trefoil())` returns the standard `t^-1 - 1 + t`
-* `jones_polynomial(trefoil())` returns `-t^-4 + t^-3 + t^-1`
+* `jones_polynomial(trefoil())` returns `t + t^3 - t^4`, the right-handed form
 
 Both are confirmed in the 701-line `test/runtests.jl`. The polynomials are
 represented using `Polynomials.jl`.
@@ -157,7 +157,7 @@ are not yet operative.
 | Utility scripts for batch invariant computation over the built-in knot table.
 
 | `Project.toml`
-| Name `KnotTheory`, v1.0.1, MPL-2.0; deps: `AcceleratorGate`, `JSON3`,
+| Name `KnotTheory`, v2.0.0, MPL-2.0; deps: `AcceleratorGate`, `JSON3`,
   `LinearAlgebra`, `Graphs`, `Polynomials`; compat includes CairoMakie 0.11-0.13
   as a weak dep for `plot_pd`.
 

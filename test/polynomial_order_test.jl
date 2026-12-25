@@ -56,6 +56,18 @@
         lo, hi = extrema(keys(alex))
         @test lo + hi == (isodd(hi - lo) ? 1 : 0)
         at_one = sum(values(alex))
-        @test at_one == 0 ? alex[hi] > 0 : at_one > 0
+        # Alexander is zero exactly when the skein relation makes Conway zero, as
+        # for split links. Otherwise the leading or total coefficient is positive.
+        at_a1 = Dict{Int, Int}()
+        for ((_, ez), c) in homfly_polynomial(pd)
+            at_a1[ez] = get(at_a1, ez, 0) + c
+        end
+        is_zero = all(iszero, values(alex))
+        @test is_zero == all(iszero, values(at_a1))
+        if is_zero
+            @test alex == Dict(0 => 0)
+        else
+            @test at_one == 0 ? alex[hi] > 0 : at_one > 0
+        end
     end
 end
