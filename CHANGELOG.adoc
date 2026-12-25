@@ -24,6 +24,8 @@ braid generators and the Seifert smoothing used the opposite order, which made
 Jones and signature wrong for many diagrams
 * `+homfly_polynomial+` computes the HOMFLY-PT polynomial instead of rearranging the
 Alexander coefficients
+* `+to_braid_word+` returns a braid whose closure is the knot, by Vogel's algorithm
+* `+seifert_matrix+` returns a Seifert matrix for every diagram, by way of that braid
 * `+from_dt+` and `+from_gauss+` find the crossing signs from the planar embedding
 * Alexander and Conway polynomials of split links are zero
 * `+r1_simplify+` joins the arcs a kink leaves loose, and neither it nor

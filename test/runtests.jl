@@ -340,82 +340,102 @@ using KnotTheory
     end
 
     @testset "Knot table invariants" begin
-    # Alexander coefficients and |signature| from the Knot Atlas.
-    table = Dict("5_1" => ([1, -1, 1, -1, 1], 4), "5_2" => ([2, -3, 2], 2),
-                 "6_1" => ([-2, 5, -2], 0), "6_2" => ([-1, 3, -3, 3, -1], 2),
-                 "6_3" => ([1, -3, 5, -3, 1], 0), "7_1" => ([1, -1, 1, -1, 1, -1, 1], 6),
-                 "7_2" => ([3, -5, 3], 2), "7_3" => ([2, -3, 3, -3, 2], 4),
-                 "7_4" => ([4, -7, 4], 2), "7_5" => ([2, -4, 5, -4, 2], 4),
-                 "7_6" => ([-1, 5, -7, 5, -1], 2), "7_7" => ([1, -5, 9, -5, 1], 0))
-    for (name, (coefficients, sig)) in table
-        dt = lookup_knot(Symbol(name)).dt
-        pd = from_dt(dt)
-        alex = alexander_polynomial(pd)
-        @test [alex[e] for e in sort!(collect(keys(alex)))] == coefficients
-        @test abs(signature(pd)) == sig
-        @test to_dt(pd).code == dt
-        @test alexander_polynomial(from_gauss(to_gauss(pd))) == alex
-    end
-end
-
-@testset "HOMFLY-PT known values" begin
-    @test homfly_polynomial(trefoil()) == Dict((-2, 0) => 2, (-4, 0) => -1, (-2, 2) => 1)
-    @test homfly_polynomial(figure_eight()) ==
-          Dict((2, 0) => 1, (0, 0) => -1, (-2, 0) => 1, (0, 2) => -1)
-    @test homfly_polynomial(from_braid_word("s1.S1").pd) == Dict((1, -1) => 1, (-1, -1) => -1)
-end
-
-@testset "Torus knot signatures" begin
-    torus(word, n) = signature(from_braid_word(join(fill(word, n), ".")).pd)
-    @test torus("s1", 7) == -6
-    @test torus("s1.s2", 4) == -6
-    @test torus("s1.s2", 5) == -8
-    @test torus("S1.S2", 5) == 8
-end
-
-@testset "Same link, different diagram" begin
-    # Conjugating or stabilizing a braid does not change its closure.
-    braid(w) = from_braid_word(join([g > 0 ? "s$g" : "S$(-g)" for g in w], ".")).pd
-    clean(p) = filter(kv -> kv.second != 0, p)
-    jones(pd) = clean(jones_polynomial(pd; wr=sum(c.sign for c in pd.crossings)))
-    all_of(pd) = (clean(alexander_polynomial(pd)), jones(pd), homfly_polynomial(pd), signature(pd))
-    rng = MersenneTwister(1225)
-    for _ in 1:40
-        w = vcat([1, 2], [rand(rng, (-1, 1)) * rand(rng, 1:2) for _ in 1:rand(rng, 1:5)])
-        expected = all_of(braid(w))
-        @test all_of(braid(circshift(w, 1))) == expected
-        for g in (3, -3)
-            pd = braid([w; g])
-            @test all_of(pd) == expected
-            for simplify in (r1_simplify, r2_simplify, r3_simplify, simplify_pd)
-                smaller = simplify(pd)
-                @test isempty(smaller.crossings) ? expected[2] == Dict(0 => 1) :
-                                                   all_of(smaller) == expected
-            end
+        # Alexander coefficients and |signature| from the Knot Atlas.
+        table = Dict("5_1" => ([1, -1, 1, -1, 1], 4), "5_2" => ([2, -3, 2], 2),
+                     "6_1" => ([-2, 5, -2], 0), "6_2" => ([-1, 3, -3, 3, -1], 2),
+                     "6_3" => ([1, -3, 5, -3, 1], 0), "7_1" => ([1, -1, 1, -1, 1, -1, 1], 6),
+                     "7_2" => ([3, -5, 3], 2), "7_3" => ([2, -3, 3, -3, 2], 4),
+                     "7_4" => ([4, -7, 4], 2), "7_5" => ([2, -4, 5, -4, 2], 4),
+                     "7_6" => ([-1, 5, -7, 5, -1], 2), "7_7" => ([1, -5, 9, -5, 1], 0))
+        for (name, (coefficients, sig)) in table
+            dt = lookup_knot(Symbol(name)).dt
+            pd = from_dt(dt)
+            alex = alexander_polynomial(pd)
+            @test [alex[e] for e in sort!(collect(keys(alex)))] == coefficients
+            @test abs(signature(pd)) == sig
+            @test to_dt(pd).code == dt
+            @test alexander_polynomial(from_gauss(to_gauss(pd))) == alex
         end
-        mirror = all_of(braid(-w))
-        @test mirror[2] == Dict(-e => c for (e, c) in expected[2])
-        @test mirror[4] == -expected[4]
-
-        # HOMFLY specializes to Jones: a = 1/t, z = sqrt(t) - 1/sqrt(t).
-        t = 2.3
-        z = sqrt(t) - 1 / sqrt(t)
-        @test sum(c * t^(-ea) * z^ez for ((ea, ez), c) in expected[3]) ≈
-              sum(c * t^(e / 4) for (e, c) in expected[2])
     end
-end
 
-@testset "Seifert matrix" begin
-    seifert_det(pd) = (V = seifert_matrix(pd); abs(round(Int, det(Float64.(V + V')))))
-    for k in (trefoil(), figure_eight(), cinquefoil())
-        @test seifert_det(k.pd) == determinant(k)
+    @testset "HOMFLY-PT known values" begin
+        @test homfly_polynomial(trefoil()) == Dict((-2, 0) => 2, (-4, 0) => -1, (-2, 2) => 1)
+        @test homfly_polynomial(figure_eight()) ==
+              Dict((2, 0) => 1, (0, 0) => -1, (-2, 0) => 1, (0, 2) => -1)
+        @test homfly_polynomial(from_braid_word("s1.S1").pd) == Dict((1, -1) => 1, (-1, -1) => -1)
     end
-    # Known defect: the off-diagonal entries are only a heuristic.
-    pd = from_braid_word("s1.s1.s1.s2.s2.s2").pd
-    @test_broken seifert_det(pd) == determinant(pd)
-end
 
-@testset "Knot table determinants" begin
+    @testset "Torus knot signatures" begin
+        torus(word, n) = signature(from_braid_word(join(fill(word, n), ".")).pd)
+        @test torus("s1", 7) == -6
+        @test torus("s1.s2", 4) == -6
+        @test torus("s1.s2", 5) == -8
+        @test torus("S1.S2", 5) == 8
+    end
+
+    @testset "Same link, different diagram" begin
+        # Conjugating or stabilizing a braid does not change its closure.
+        braid(w) = from_braid_word(join([g > 0 ? "s$g" : "S$(-g)" for g in w], ".")).pd
+        clean(p) = filter(kv -> kv.second != 0, p)
+        jones(pd) = clean(jones_polynomial(pd; wr=sum(c.sign for c in pd.crossings)))
+        all_of(pd) = (clean(alexander_polynomial(pd)), jones(pd), homfly_polynomial(pd), signature(pd))
+        rng = MersenneTwister(1225)
+        for _ in 1:40
+            w = vcat([1, 2], [rand(rng, (-1, 1)) * rand(rng, 1:2) for _ in 1:rand(rng, 1:5)])
+            expected = all_of(braid(w))
+            @test all_of(braid(circshift(w, 1))) == expected
+            for g in (3, -3)
+                pd = braid([w; g])
+                @test all_of(pd) == expected
+                for simplify in (r1_simplify, r2_simplify, r3_simplify, simplify_pd)
+                    smaller = simplify(pd)
+                    @test isempty(smaller.crossings) ? expected[2] == Dict(0 => 1) :
+                                                       all_of(smaller) == expected
+                end
+            end
+            mirror = all_of(braid(-w))
+            @test mirror[2] == Dict(-e => c for (e, c) in expected[2])
+            @test mirror[4] == -expected[4]
+
+            # HOMFLY specializes to Jones: a = 1/t, z = sqrt(t) - 1/sqrt(t).
+            t = 2.3
+            z = sqrt(t) - 1 / sqrt(t)
+            @test sum(c * t^(-ea) * z^ez for ((ea, ez), c) in expected[3]) ≈
+                  sum(c * t^(e / 4) for (e, c) in expected[2])
+        end
+    end
+
+    @testset "Seifert matrix and braid word of other diagrams" begin
+        eig_signature(V) = isempty(V) ? 0 : (e = eigvals(Symmetric(Float64.(V + V')));
+                                             count(>(1e-9), e) - count(<(-1e-9), e))
+        # det(V - t V') is the Alexander polynomial up to +-t^k; check at t = 2.
+        function matches_alexander(V, pd)
+            d = isempty(V) ? big(1) // 1 : det(Rational{BigInt}.(V) - 2 * Rational{BigInt}.(V'))
+            expected = sum(c * (big(2) // 1)^e for (e, c) in alexander_polynomial(pd))
+            iszero(expected) && return iszero(d)
+            ratio = abs(d / expected)
+            ispow2(numerator(ratio)) && ispow2(denominator(ratio))
+        end
+
+        diagrams = [k.pd for k in (trefoil(), figure_eight(), cinquefoil())]
+        append!(diagrams, [from_dt(e.dt) for e in values(knot_table()) if !isempty(e.dt)])
+        append!(diagrams, [from_braid_word(w).pd for w in
+                           ("s1", "s1.S1", "s1.s1.s1.s2.s2.s2", "s1.S2.s1.S2.s1.S2", "s1.s2.S3.s1.s2.S3")])
+        for pd in diagrams
+            V = seifert_matrix(pd)
+            @test eig_signature(V) == signature(pd)
+            @test matches_alexander(V, pd)
+
+            closure = from_braid_word(to_braid_word(pd)).pd
+            @test signature(closure) == signature(pd)
+            @test alexander_polynomial(closure) == alexander_polynomial(pd)
+            length(closure.crossings) <= 15 &&
+                @test homfly_polynomial(closure) == homfly_polynomial(pd)
+        end
+        @test seifert_matrix(trefoil().pd) == [-1 1; 0 -1]
+    end
+
+    @testset "Knot table determinants" begin
         # The determinant separates every wrong DT code this table has had.
         dets = Dict("5_1" => 5, "5_2" => 7, "6_1" => 9, "6_2" => 11, "6_3" => 13,
                     "7_1" => 7, "7_2" => 11, "7_3" => 13, "7_4" => 15, "7_5" => 17,

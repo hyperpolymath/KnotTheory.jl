@@ -40,10 +40,6 @@ homfly_polynomial(k)      # 2a^-2 - a^-4 + a^-2 z^2; keys are (a, z) exponents
 
 == Known Problems
 
-* `+seifert_matrix+` is right for the built-in knots and two-strand braids, but for
-most other diagrams it is not a Seifert matrix. `+signature+` and `+determinant+` do
-not use it.
-* `+to_braid_word+` is a guess for any knot not built by `+from_braid_word+`.
 * For links, the sign of `+conway_polynomial+` is a convention and can differ from the
 sign given by the skein relation.
 

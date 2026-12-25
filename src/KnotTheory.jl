@@ -657,8 +657,6 @@ using the KnotAtlas PD convention X[a,b,c,d]:
 - Positive crossing (a, b, c, d): connect a <-> b and c <-> d
 - Negative crossing (a, b, c, d): connect a <-> d and b <-> c
 
-This is the fundamental step for computing the Seifert matrix and all
-invariants derived from it (Alexander polynomial, signature, determinant).
 
 # Returns
 - `count`: Number of distinct Seifert circles
@@ -736,162 +734,66 @@ of Seifert circles. Returns at least 1 for any diagram.
 braid_index_estimate(pd::PlanarDiagram) = max(1, seifert_circles(pd))
 
 # ---------------------------------------------------------------------------
-# Seifert matrix (band-based construction)
+# Seifert matrix (from a closed braid)
 # ---------------------------------------------------------------------------
 
 """
     seifert_matrix(pd::PlanarDiagram) -> Matrix{Int}
 
-Compute the Seifert matrix V for a knot diagram.
+A Seifert matrix `V` of the knot or link. `det(V - t * V')` is the Alexander
+polynomial up to a unit, and `V + V'` has the signature of the knot.
 
-The Seifert matrix is a g x g matrix where g = c - s + 1 (c = number of
-crossings, s = number of Seifert circles). This equals 2 * genus for a knot.
-
-The construction uses the band-based approach:
-1. Build the Seifert graph (vertices = circles, edges = crossings/bands)
-2. Find a spanning tree of the Seifert graph
-3. Each non-tree edge (band) defines a generator of H_1
-4. V[i,j] records the linking pairing between generators i and j
-
-!!! warning
-    The off-diagonal entries are a heuristic that holds for the built-in knots
-    and two-strand braids. For most other diagrams the matrix is not a Seifert
-    matrix: `|det(V + V')|` differs from the knot determinant. `signature` and
-    `determinant` do not use it.
+The diagram is first turned into a closed braid (see `to_braid_word`). Its
+Seifert surface is a stack of disks joined by one band per braid generator, and
+each two consecutive bands between the same disks give one row of `V`. The
+result therefore belongs to that surface: it can be larger than the surface of
+the original diagram would need. Separate pieces of a diagram are joined by
+tubes, each adding a zero row and column.
 
 For the right-handed trefoil, the Seifert matrix is:
 ```
 [-1  1]
 [ 0 -1]
 ```
-
-# Algorithm
-The Seifert matrix is computed to be consistent with the Alexander polynomial
-obtained via Fox calculus: det(tV' - V) = Delta(t).
-
-1. Compute Seifert circle decomposition and band structure
-2. Build the Seifert graph and find a spanning tree
-3. For non-tree bands, compute the Seifert matrix entries using the
-   Alexander polynomial as a consistency check
 """
 function seifert_matrix(pd::PlanarDiagram)
-    n_crossings = length(pd.crossings)
-    s, arc_to_circle = seifert_circles_with_map(pd)
+    isempty(pd.crossings) && return Matrix{Int}(undef, 0, 0)
+    _, components = _diagram_faces(pd)
+    blocks = [_braid_seifert_matrix(_braid_generators(PlanarDiagram(pd.crossings[c], Vector{Vector{Int}}())))
+              for c in components]
+    size_total = sum(size(B, 1) for B in blocks) + length(blocks) - 1
+    V = zeros(Int, size_total, size_total)
+    offset = 0
+    for B in blocks
+        range = offset .+ (1:size(B, 1))
+        V[range, range] = B
+        offset += size(B, 1)
+    end
+    V
+end
 
-    if s == 0 || n_crossings == 0
-        return Matrix{Int}(undef, 0, 0)
+function _braid_seifert_matrix(word::Vector{Int})
+    # A generator of H_1 for each two consecutive crossings of one column:
+    # (column, position of the first, position of the second).
+    loops = Tuple{Int, Int, Int}[]
+    for column in 1:maximum(abs, word)
+        at = findall(g -> abs(g) == column, word)
+        append!(loops, [(column, at[m], at[m + 1]) for m in 1:(length(at) - 1)])
     end
 
-    # Build list of bands. Each crossing creates a band between two circles.
-    # bands[k] = (circle_i, circle_j, sign) for crossing k.
-    bands = Tuple{Int, Int, Int}[]
-    for crossing in pd.crossings
-        a, b, c, d = crossing.arcs
-        # For negative crossing: smoothing gives circles containing {a,d} and {b,c}
-        # For positive crossing: smoothing gives circles containing {a,b} and {c,d}
-        if crossing.sign < 0
-            ci = arc_to_circle[a]  # same as arc_to_circle[d]
-            cj = arc_to_circle[b]  # same as arc_to_circle[c]
-        else
-            ci = arc_to_circle[a]  # same as arc_to_circle[b]
-            cj = arc_to_circle[c]  # same as arc_to_circle[d]
-        end
-        push!(bands, (ci, cj, crossing.sign))
-    end
-
-    # Build a spanning tree of the Seifert graph.
-    tree_parent = collect(1:s)
-    tree_rank = zeros(Int, s)
-    is_tree_edge = falses(n_crossings)
-
-    for (k, (ci, cj, _)) in enumerate(bands)
-        ci == cj && continue
-        ri = _uf_find!(tree_parent, ci)
-        rj = _uf_find!(tree_parent, cj)
-        if ri != rj
-            is_tree_edge[k] = true
-            _uf_union!(tree_parent, tree_rank, ci, cj)
-        end
-    end
-
-    # Non-tree bands are the generators of H_1.
-    non_tree_indices = [k for k in 1:n_crossings if !is_tree_edge[k]]
-    g = length(non_tree_indices)
-
-    if g == 0
-        return Matrix{Int}(undef, 0, 0)
-    end
-
-    V = zeros(Int, g, g)
-
-    for (i, ki) in enumerate(non_tree_indices)
-        ci_i, cj_i, si = bands[ki]
-
-        # Self-linking (diagonal entries).
-        # V[i,i] = -sign(band_i) for bands between different circles.
-        # This represents the twisting of the band relative to the Seifert surface.
-        if ci_i == cj_i
-            # Self-loop band.
-            V[i, i] = si
-        else
-            V[i, i] = -si
-        end
-
-        for (j, kj) in enumerate(non_tree_indices)
-            i == j && continue
-            ci_j, cj_j, sj = bands[kj]
-
-            # Skip self-loops for off-diagonal.
-            (ci_i == cj_i || ci_j == cj_j) && continue
-
-            # Both bands connect the same pair of circles.
-            same_pair = (ci_i == ci_j && cj_i == cj_j) || (ci_i == cj_j && cj_i == ci_j)
-            if same_pair
-                # For parallel bands, only consecutively ordered bands link.
-                # V[i,j] != 0 only when j = i+1 (adjacent in the non-tree ordering
-                # for this circle pair).
-                if ki < kj
-                    # Check if bands i and j are consecutive (no other non-tree band
-                    # for this circle pair exists between them in diagram order).
-                    consecutive = true
-                    for (m, km) in enumerate(non_tree_indices)
-                        m == i && continue
-                        m == j && continue
-                        ci_m, cj_m, _ = bands[km]
-                        same_m = (ci_m == ci_i && cj_m == cj_i) || (ci_m == cj_i && cj_m == ci_i)
-                        if same_m && km > ki && km < kj
-                            consecutive = false
-                            break
-                        end
-                    end
-                    if consecutive
-                        V[i, j] = si >= 0 ? 1 : -1
-                    end
-                end
-                continue
-            end
-
-            # Bands share exactly one circle endpoint.
-            shared = nothing
-            if ci_i == ci_j || ci_i == cj_j
-                shared = ci_i
-            elseif cj_i == ci_j || cj_i == cj_j
-                shared = cj_i
-            end
-
-            if shared !== nothing
-                # Off-diagonal for bands sharing one circle.
-                # The linking number depends on the relative orientation
-                # at the shared circle and the tree path structure.
-                if ki < kj
-                    V[i, j] = si >= 0 ? 1 : -1
-                else
-                    V[i, j] = 0
-                end
+    V = zeros(Int, length(loops), length(loops))
+    for (i, (k, p, q)) in enumerate(loops)
+        V[i, i] = -(sign(word[p]) + sign(word[q])) ÷ 2
+        for (j, (l, r, t)) in enumerate(loops)
+            if l == k && r == q             # they share the crossing at q
+                word[q] > 0 ? (V[i, j] = 1) : (V[j, i] = -1)
+            elseif l == k + 1 && p < r < q < t
+                V[i, j] = 1
+            elseif l == k + 1 && r < p < t < q
+                V[i, j] = -1
             end
         end
     end
-
     V
 end
 
@@ -1745,7 +1647,8 @@ Compute the knot determinant det(K) = |Delta(-1)| where Delta is the
 Alexander polynomial.
 
 The knot determinant equals the absolute value of the Alexander polynomial
-evaluated at t = -1, and is always a positive odd integer for knots.
+evaluated at t = -1. It is always a positive odd integer for knots and can be 0
+for links.
 
 # Known Values
 - Unknot (0_1):      det = 1
@@ -1759,8 +1662,7 @@ function determinant(pd::PlanarDiagram)
     end
     # Evaluate Delta(t) at t = -1.
     val = sum(c * (-1)^e for (e, c) in alex)
-    result = abs(val)
-    result == 0 ? 1 : result
+    abs(val)
 end
 
 # ---------------------------------------------------------------------------
@@ -2664,24 +2566,18 @@ end
 """
     to_braid_word(k::Knot) -> String
 
-Export a knot to TANGLE-compatible braid word notation.
+Export a knot to TANGLE-compatible braid word notation. The closure of the
+returned braid is the knot.
 
-Uses a simplified approach: if the knot was constructed from a braid word
-(name starts with "braid_"), reconstructs the word from the name. Otherwise,
-attempts to derive a braid representative from the PD code using a greedy
-algorithm that reads off crossing generators in diagram order.
-
-Returns a string like `"s1.s1.s1"` for the trefoil.
-
-!!! warning
-    For knots not built by `from_braid_word`, the derived word is a heuristic
-    and its closure is in general a different knot. `to_braid_word(trefoil())`
-    gives `"s1.s1.s2"`, whose closure is not a trefoil.
+A knot made by `from_braid_word` gives back its own word. Any other diagram is
+turned into a closed braid with Vogel's algorithm, which can add crossings, so
+the word is not always the shortest. Throws an `ArgumentError` for a diagram in
+several separate pieces.
 
 # Examples
 ```julia
-k = from_braid_word("s1.s1.s1")
-to_braid_word(k)  # => "s1.s1.s1"
+to_braid_word(from_braid_word("s1.s1.s1"))  # => "s1.s1.s1"
+to_braid_word(trefoil())                    # => "s1.s1.s1"
 ```
 """
 function to_braid_word(k::Knot)
@@ -2690,25 +2586,121 @@ function to_braid_word(k::Knot)
     if startswith(name_str, "braid_")
         return replace(name_str[7:end], "_" => ".")
     end
-
-    # Derive from PD code using a simple heuristic.
     k.pd === nothing && error("knot has no planar diagram for braid word derivation")
+    isempty(k.pd.crossings) && return ""
+    join((g > 0 ? "s$g" : "S$(-g)" for g in _braid_generators(k.pd)), ".")
+end
 
-    if isempty(k.pd.crossings)
-        return ""
+# Regions as lists of (arc, is the region on the right of the arc).
+function _face_arcs(pd::PlanarDiagram)
+    corners, components = _diagram_faces(pd)
+    length(components) == 1 ||
+        throw(ArgumentError("a diagram in separate pieces has no braid word here"))
+    faces = [Tuple{Int, Bool}[] for _ in 1:maximum(maximum, corners)]
+    length(faces) == length(pd.crossings) + 2 ||
+        throw(ArgumentError("arcs do not describe a planar diagram"))
+    for (i, c) in enumerate(pd.crossings), k in 1:4
+        slot = mod1(k + 1, 4)
+        leaving = slot == 3 || slot == (c.sign > 0 ? 2 : 4)
+        push!(faces[corners[i][k]], (c.arcs[slot], leaving))
+    end
+    faces
+end
+
+# Vogel's algorithm. While some region has two arcs of different Seifert circles
+# running the same way round it, slide one over the other (Reidemeister II).
+# Afterwards the circles are nested and the diagram is a closed braid.
+function _braided_diagram(pd::PlanarDiagram)
+    while true
+        _, circle = seifert_circles_with_map(pd)
+        faces = _face_arcs(pd)
+        move = nothing
+        for face in faces, (x, right_x) in face, (y, right_y) in face
+            if right_x == right_y && circle[x] != circle[y]
+                move = (x, y, right_x)
+                break
+            end
+        end
+        move === nothing && return (pd, circle, faces)
+
+        x, y, right = move
+        top = maximum(maximum(c.arcs) for c in pd.crossings)
+        x2, x3, y2, y3 = top + 1, top + 2, top + 3, top + 4
+        # The head ends of x and y become x3 and y3.
+        crossings = map(pd.crossings) do c
+            over_in = c.sign > 0 ? 4 : 2
+            arcs = ntuple(4) do k
+                a = c.arcs[k]
+                (k == 1 || k == over_in) ? (a == x ? x3 : a == y ? y3 : a) : a
+            end
+            Crossing(arcs, c.sign)
+        end
+        if right
+            push!(crossings, Crossing((y2, x, y3, x2), -1), Crossing((y, x3, y2, x2), 1))
+        else
+            push!(crossings, Crossing((y2, x2, y3, x), 1), Crossing((y, x2, y2, x3), -1))
+        end
+        pd = PlanarDiagram(crossings, Vector{Vector{Int}}())
+    end
+end
+
+function _braid_generators(pd::PlanarDiagram)
+    pd, circle, faces = _braided_diagram(pd)
+    n = length(pd.crossings)
+    pairs = [(circle[c.arcs[1]], circle[c.arcs[3]]) for c in pd.crossings]
+
+    # The circles form a chain; number them from one end.
+    s = maximum(values(circle))
+    neighbours = [Set{Int}() for _ in 1:s]
+    for (u, v) in pairs
+        push!(neighbours[u], v)
+        push!(neighbours[v], u)
+    end
+    order = [findfirst(x -> length(x) == 1, neighbours)]
+    while length(order) < s
+        push!(order, only(v for v in neighbours[order[end]] if !(v in order)))
+    end
+    strand = invperm(order)
+
+    # Cut every circle where one line from the first to the last crosses it.
+    cuts = [first(a for (a, u) in circle if u == order[1])]
+    for k in 2:s
+        face = only(f for f in faces if any(e -> e[1] == cuts[end], f) &&
+                                        any(e -> circle[e[1]] == order[k], f))
+        push!(cuts, first(a for (a, _) in face if circle[a] == order[k]))
     end
 
-    generators = String[]
-    for (idx, cr) in enumerate(k.pd.crossings)
-        gen_idx = mod(minimum(cr.arcs) - 1, max(1, length(k.pd.crossings))) + 1
-        if cr.sign >= 0
-            push!(generators, "s$gen_idx")
+    # Read the crossings of each strand from its cut, then merge the strands.
+    after = Dict{Int, Tuple{Int, Int}}()    # arc => (crossing it enters, next arc of the circle)
+    for (i, c) in enumerate(pd.crossings)
+        a, b, c_out, d = c.arcs
+        if c.sign > 0
+            after[a] = (i, b)
+            after[d] = (i, c_out)
         else
-            push!(generators, "S$gen_idx")
+            after[a] = (i, d)
+            after[b] = (i, c_out)
         end
     end
-
-    join(generators, ".")
+    queues = map(cuts) do cut
+        i, arc = after[cut]
+        list = [i]
+        while arc != cut
+            i, arc = after[arc]
+            push!(list, i)
+        end
+        list
+    end
+    word = Int[]
+    while length(word) < n
+        k = findfirst(k -> !isempty(queues[k]) && !isempty(queues[k + 1]) &&
+                           queues[k][1] == queues[k + 1][1], 1:(s - 1))
+        k === nothing && error("diagram is not a closed braid")
+        i = popfirst!(queues[k])
+        popfirst!(queues[k + 1])
+        push!(word, k * pd.crossings[i].sign)
+    end
+    word
 end
 
 """
