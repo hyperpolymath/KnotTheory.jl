@@ -325,13 +325,10 @@ using KnotTheory
               Dict(8 => 1, 16 => 1, 20 => -1, 24 => 1, 28 => -1)
         @test jones(figure_eight()) == Dict(-8 => 1, -4 => -1, 0 => 1, 4 => -1, 8 => 1)
 
-        # Known defect: the built-in diagrams and the negative braid generators
-        # list their arcs in the opposite order to the one `Crossing` documents,
-        # and the Seifert code follows them rather than the positive braids.
-        @test_broken jones(trefoil()) == right_trefoil
-        @test_broken jones(from_braid_word("S1.S1.S1")) == left_trefoil
-        @test_broken signature(from_braid_word("s1").pd) == 0
-        @test_broken signature(from_braid_word("s1.s1.s1.s2").pd) == signature(trefoil().pd)
+        @test jones(trefoil()) == right_trefoil
+        @test jones(from_braid_word("S1.S1.S1")) == left_trefoil
+        @test signature(from_braid_word("s1").pd) == 0
+        @test signature(from_braid_word("s1.s1.s1.s2").pd) == signature(trefoil().pd)
     end
 
     @testset "Invariants accept a Knot" begin

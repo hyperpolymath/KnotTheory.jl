@@ -73,8 +73,8 @@ Represents a single crossing in a planar diagram with four arc labels and a sign
 # Fields
 - `arcs::NTuple{4, Int}`: The four arc labels (a, b, c, d) encountered in
   counter-clockwise order around the crossing, following the KnotAtlas PD
-  convention. The under-strand enters at arc `a` and exits at arc `c`.
-  The over-strand enters at arc `d` and exits at arc `b`.
+  convention. The under-strand enters at arc `a` and exits at arc `c`. The
+  over-strand runs `d -> b` at a positive crossing and `b -> d` at a negative one.
 - `sign::Int`: The crossing sign (+1 for positive/right-hand, -1 for negative/left-hand)
 """
 struct Crossing
@@ -169,8 +169,8 @@ arcs a,b,c,d in counter-clockwise order.
 
 # Examples
 ```julia
-# Right-hand trefoil: X[1,4,2,5], X[3,6,4,1], X[5,2,6,3]
-pd = pdcode([(1, 4, 2, 5, 1), (3, 6, 4, 1, 1), (5, 2, 6, 3, 1)])
+# Right-hand trefoil
+pd = pdcode([(1, 5, 2, 4, 1), (3, 1, 4, 6, 1), (5, 3, 6, 2, 1)])
 ```
 """
 function pdcode(entries::Vector{NTuple{5, Int}}; components::Vector{Vector{Int}}=Vector{Vector{Int}}())
@@ -216,36 +216,39 @@ end
 Compute Dowker-Thistlethwaite code from a planar diagram. Assumes a single
 component and consecutively numbered arcs starting from 1.
 
-For each odd arc label, finds the even arc at the same crossing and records
-it with the crossing sign.
+Numbers the crossing passages 1 to 2n along the knot, starting at the smallest
+arc label. Each odd passage is paired with the even one at the same crossing.
+An entry is negative when its odd passage is under and the first one's is over,
+or the other way round, so an alternating diagram has only positive entries.
 """
 function to_dowker(pd::PlanarDiagram)
-    mapping = Dict{Int, Int}()
-    signmap = Dict{Int, Int}()
-    for (idx, crossing) in enumerate(pd.crossings)
-        for a in crossing.arcs
-            mapping[a] = idx
-            signmap[idx] = crossing.sign
-        end
+    n = length(pd.crossings)
+    n == 0 && return Int[]
+    # arc entering a crossing => (crossing, is it the over-strand, arc leaving)
+    next = Dict{Int, Tuple{Int, Bool, Int}}()
+    for (i, c) in enumerate(pd.crossings)
+        a, b, c_out, d = c.arcs
+        next[a] = (i, false, c_out)
+        next[c.sign > 0 ? d : b] = (i, true, c.sign > 0 ? b : d)
     end
+    length(next) == 2n || error("not a closed diagram of consistently oriented strands")
 
-    max_arc = isempty(mapping) ? 0 : maximum(keys(mapping))
-    code = Int[]
-    for odd in 1:2:max_arc
-        crossing = mapping[odd]
-        even = 0
-        for a in pd.crossings[crossing].arcs
-            if iseven(a)
-                even = a
-                break
-            end
-        end
-        if even == 0
-            error("could not derive even arc for odd arc $odd")
-        end
-        push!(code, signmap[crossing] * even)
+    passages = [Tuple{Int, Bool}[] for _ in 1:n]
+    arc = minimum(keys(next))
+    for p in 1:2n
+        haskey(next, arc) || error("arc $arc does not enter a crossing")
+        i, over, arc = next[arc]
+        push!(passages[i], (p, over))
     end
-    code
+    all(p -> length(p) == 2, passages) || error("Dowker code needs a single component")
+
+    code = zeros(Int, n)
+    for ((p, over_p), (q, over_q)) in passages
+        isodd(p) == isodd(q) && error("crossing joins two passages of equal parity")
+        odd, over, even = isodd(p) ? (p, over_p, q) : (q, over_q, p)
+        code[(odd + 1) ÷ 2] = over ? even : -even
+    end
+    code[1] < 0 ? -code : code
 end
 
 # ---------------------------------------------------------------------------
@@ -353,40 +356,72 @@ function _from_gauss_core(code::AbstractVector{<:Integer})
         push!(get!(positions, abs(token), Int[]), pos)
     end
 
-    entries = Vector{NTuple{5, Int}}()
-    for i in 1:n
-        occ = get(positions, i, Int[])
-        length(occ) == 2 || error("invalid Gauss code: crossing $i appears $(length(occ)) times")
-        p1, p2 = occ
-        t1 = normalized[p1]
-        t2 = normalized[p2]
-
-        over_pos, under_pos = if t1 > 0 && t2 < 0
-            (p1, p2)
-        elseif t2 > 0 && t1 < 0
-            (p2, p1)
-        else
-            (min(p1, p2), max(p1, p2))
-        end
-
-        odd_pos = if isodd(p1)
-            p1
-        elseif isodd(p2)
-            p2
-        else
-            over_pos
-        end
-        crossing_sign = normalized[odd_pos] >= 0 ? 1 : -1
-
-        under_in = mod1(under_pos - 1, 2n)
-        under_out = under_pos
-        over_in = mod1(over_pos - 1, 2n)
-        over_out = over_pos
-
-        push!(entries, (under_in, over_out, under_out, over_in, crossing_sign))
+    over_under = map(1:n) do i
+        p1, p2 = positions[i]
+        normalized[p1] < 0 < normalized[p2] ? (p2, p1) : (p1, p2)
     end
+    signs = _planar_signs(over_under)
+    pdcode([_passage_entry(over, under, sign, 2n) for ((over, under), sign) in zip(over_under, signs)])
+end
 
-    pdcode(entries)
+# Arc p enters passage p and arc p + 1 leaves it.
+function _passage_entry(over::Int, under::Int, sign::Int, m::Int)
+    over_in, over_out = over, mod1(over + 1, m)
+    under_in, under_out = under, mod1(under + 1, m)
+    sign > 0 ? (under_in, over_out, under_out, over_in, 1) :
+               (under_in, over_in, under_out, over_out, -1)
+end
+
+const MAX_CROSSINGS_FOR_EMBEDDING = 18
+
+"""
+    _planar_signs(over_under) -> Vector{Int}
+
+Crossing signs that make a Gauss or DT code a planar diagram. A code fixes a
+prime knot only up to mirror image; the choice with the larger writhe is
+returned, and of two with writhe 0 the one whose first crossing is positive.
+Tries every sign pattern, so it is limited to $MAX_CROSSINGS_FOR_EMBEDDING crossings.
+"""
+function _planar_signs(over_under::Vector{Tuple{Int, Int}})
+    n = length(over_under)
+    n <= MAX_CROSSINGS_FOR_EMBEDDING || throw(ArgumentError(
+        "cannot embed a code with more than $MAX_CROSSINGS_FOR_EMBEDDING crossings (got $n)"))
+    m = 2n
+    # Slots are numbered 4(i-1)+k. For each arc and sign pair the slots are fixed,
+    # so only the lookup of the other end of an arc depends on the pattern.
+    arc_of = zeros(Int, 4n)
+    ends = zeros(Int, 2, m)
+    seen = falses(4n)
+    for pattern in 0:(2^(n - 1) - 1)
+        fill!(ends, 0)
+        for i in 1:n
+            sign = (i > 1 && (pattern >> (i - 2)) & 1 == 1) ? -1 : 1
+            entry = _passage_entry(over_under[i]..., sign, m)
+            for k in 1:4
+                slot = 4 * (i - 1) + k
+                arc_of[slot] = entry[k]
+                ends[ends[1, entry[k]] == 0 ? 1 : 2, entry[k]] = slot
+            end
+        end
+        fill!(seen, false)
+        faces = 0
+        for start in 1:4n
+            seen[start] && continue
+            faces += 1
+            slot = start
+            while !seen[slot]
+                seen[slot] = true
+                leave = slot % 4 == 0 ? slot - 3 : slot + 1
+                arc = arc_of[leave]
+                slot = ends[1, arc] == leave ? ends[2, arc] : ends[1, arc]
+            end
+        end
+        if faces == n + 2
+            signs = [(i > 1 && (pattern >> (i - 2)) & 1 == 1) ? -1 : 1 for i in 1:n]
+            return sum(signs) < 0 ? -signs : signs
+        end
+    end
+    throw(ArgumentError("no planar diagram has this code"))
 end
 
 """
@@ -425,11 +460,8 @@ Construct a planar diagram from a DT code. Uses known canonical diagrams for
 standard knots when available; otherwise applies a deterministic generic
 construction through the induced Gauss code.
 
-!!! warning
-    The generic construction gives every crossing of an alternating code the
-    same sign. For knots whose diagrams mix signs (6_1, 6_2, 6_3, 7_6 and 7_7 in
-    `knot_table()`) the determinant is still right, but the other invariants of
-    the returned diagram are not.
+A DT code does not say which mirror image is meant. The generic construction
+returns the one with the larger writhe.
 """
 from_dt(dt::DTCode) = from_dt(dt.code)
 function from_dt(code::AbstractVector{<:Integer})
@@ -602,8 +634,8 @@ Count the number of Seifert circles obtained by smoothing every crossing in
 the planar diagram according to orientation.
 
 The Seifert smoothing uses the KnotAtlas convention X[a,b,c,d]:
-- Positive crossing: connect a <-> d and b <-> c
-- Negative crossing: connect a <-> b and c <-> d
+- Positive crossing: connect a <-> b and c <-> d
+- Negative crossing: connect a <-> d and b <-> c
 
 Returns the number of distinct circles (connected components in the
 arc-pairing graph).
@@ -622,8 +654,8 @@ circle indices.
 
 The Seifert circle decomposition smooths each crossing according to its sign
 using the KnotAtlas PD convention X[a,b,c,d]:
-- Positive crossing (a, b, c, d): connect a <-> d and b <-> c
-- Negative crossing (a, b, c, d): connect a <-> b and c <-> d
+- Positive crossing (a, b, c, d): connect a <-> b and c <-> d
+- Negative crossing (a, b, c, d): connect a <-> d and b <-> c
 
 This is the fundamental step for computing the Seifert matrix and all
 invariants derived from it (Alexander polynomial, signature, determinant).
@@ -662,17 +694,17 @@ function seifert_circles_with_map(pd::PlanarDiagram)
 
     # Smooth each crossing: connect arcs that become part of the same circle.
     # Using KnotAtlas convention X[a,b,c,d]:
-    #   Under-strand: a -> c,  Over-strand: d -> b
-    #   Positive crossing: oriented smoothing connects a<->d and b<->c
-    #   Negative crossing: oriented smoothing connects a<->b and c<->d
+    #   Under-strand: a -> c
+    #   Positive crossing (over-strand d -> b): connects a<->b and c<->d
+    #   Negative crossing (over-strand b -> d): connects a<->d and b<->c
     for crossing in pd.crossings
         a, b, c, d = crossing.arcs
-        if crossing.sign >= 0
-            # Positive: connect a<->d, b<->c
+        if crossing.sign < 0
+            # Negative: connect a<->d, b<->c
             _uf_union!(parent, uf_rank, arc_to_idx[a], arc_to_idx[d])
             _uf_union!(parent, uf_rank, arc_to_idx[b], arc_to_idx[c])
         else
-            # Negative: connect a<->b, c<->d
+            # Positive: connect a<->b, c<->d
             _uf_union!(parent, uf_rank, arc_to_idx[a], arc_to_idx[b])
             _uf_union!(parent, uf_rank, arc_to_idx[c], arc_to_idx[d])
         end
@@ -749,9 +781,9 @@ function seifert_matrix(pd::PlanarDiagram)
     bands = Tuple{Int, Int, Int}[]
     for crossing in pd.crossings
         a, b, c, d = crossing.arcs
-        # For positive crossing: smoothing gives circles containing {a,d} and {b,c}
-        # For negative crossing: smoothing gives circles containing {a,b} and {c,d}
-        if crossing.sign >= 0
+        # For negative crossing: smoothing gives circles containing {a,d} and {b,c}
+        # For positive crossing: smoothing gives circles containing {a,b} and {c,d}
+        if crossing.sign < 0
             ci = arc_to_circle[a]  # same as arc_to_circle[d]
             cj = arc_to_circle[b]  # same as arc_to_circle[c]
         else
@@ -870,10 +902,18 @@ where any two arc labels coincide (the strand enters and exits through the
 same arc).
 """
 function r1_simplify(pd::PlanarDiagram)
-    crossings = Crossing[]
-    for c in pd.crossings
-        if length(unique(c.arcs)) == 4
-            push!(crossings, c)
+    crossings = collect(pd.crossings)
+    while true
+        k = findfirst(c -> length(unique(c.arcs)) < 4, crossings)
+        k === nothing && break
+        kink = crossings[k].arcs
+        deleteat!(crossings, k)
+        # The two arcs left loose by the kink become one.
+        loose = [a for a in kink if count(==(a), kink) == 1]
+        length(loose) == 2 || continue
+        keep, drop = minmax(loose...)
+        for (i, c) in enumerate(crossings)
+            crossings[i] = Crossing(map(a -> a == drop ? keep : a, c.arcs), c.sign)
         end
     end
     PlanarDiagram(crossings, pd.components)
@@ -1588,13 +1628,101 @@ the unknotting number.
 - Figure-eight (4_1): sigma = 0
 """
 function signature(pd::PlanarDiagram)
-    V = seifert_matrix(pd)
-    if isempty(V)
-        return 0
+    isempty(pd.crossings) && return 0
+    corners, components = _diagram_faces(pd)
+    sum(_goeritz_signature(pd, corners, comp) for comp in components)
+end
+
+"""
+    _diagram_faces(pd) -> (corners, components)
+
+Trace the regions of a planar diagram. `corners[i][k]` is the region between
+slots `k` and `k + 1` of crossing `i`; `components` lists the crossings of each
+connected piece of the diagram. Throws if an arc does not join two slots.
+"""
+function _diagram_faces(pd::PlanarDiagram)
+    n = length(pd.crossings)
+    ends = Dict{Int, Vector{Tuple{Int, Int}}}()
+    for (i, c) in enumerate(pd.crossings), k in 1:4
+        push!(get!(ends, c.arcs[k], Tuple{Int, Int}[]), (i, k))
     end
-    S = V + transpose(V)
-    eigenvalues = eigvals(Symmetric(Float64.(S)))
-    count(x -> x > 1e-10, eigenvalues) - count(x -> x < -1e-10, eigenvalues)
+    all(v -> length(v) == 2, values(ends)) ||
+        throw(ArgumentError("not a closed diagram: every arc must appear exactly twice"))
+    other(i, k) = (e = ends[pd.crossings[i].arcs[k]]; e[1] == (i, k) ? e[2] : e[1])
+
+    corners = [zeros(Int, 4) for _ in 1:n]
+    n_faces = 0
+    for i in 1:n, k in 1:4
+        corners[i][k] == 0 || continue
+        n_faces += 1
+        ci, ck = i, k
+        while corners[ci][ck] == 0
+            corners[ci][ck] = n_faces
+            ci, ck = other(ci, mod1(ck + 1, 4))
+        end
+    end
+
+    components = Vector{Int}[]
+    seen = falses(n)
+    for i in 1:n
+        seen[i] && continue
+        seen[i] = true
+        comp = [i]
+        for x in comp, k in 1:4
+            j, _ = other(x, k)
+            seen[j] || (seen[j] = true; push!(comp, j))
+        end
+        push!(components, comp)
+    end
+    (corners, components)
+end
+
+# Signature of one connected piece, by the Gordon-Litherland formula: the
+# signature of the Goeritz form of a checkerboard surface, minus a correction
+# from the crossings where that surface does not follow the orientation.
+function _goeritz_signature(pd::PlanarDiagram, corners, comp::Vector{Int})
+    faces = unique(f for i in comp for f in corners[i])
+    length(faces) == length(comp) + 2 ||
+        throw(ArgumentError("arcs do not describe a planar diagram"))
+
+    # Checkerboard colouring: regions on two sides of an arc differ.
+    colour = Dict(corners[comp[1]][1] => true)
+    pending = true
+    while pending
+        pending = false
+        for i in comp, k in 1:4
+            f, g = corners[i][k], corners[i][mod1(k + 1, 4)]
+            if haskey(colour, f) && !haskey(colour, g)
+                colour[g] = !colour[f]
+                pending = true
+            elseif haskey(colour, g) && !haskey(colour, f)
+                colour[f] = !colour[g]
+                pending = true
+            end
+        end
+    end
+
+    index = Dict(f => i for (i, f) in enumerate(filter(f -> colour[f], faces)))
+    G = zeros(Int, length(index), length(index))
+    correction = 0
+    for i in comp
+        odd = colour[corners[i][1]]     # coloured regions at corners 1 and 3?
+        eta = odd ? 1 : -1
+        u, v = odd ? (index[corners[i][1]], index[corners[i][3]]) :
+                     (index[corners[i][2]], index[corners[i][4]])
+        if u != v
+            G[u, v] -= eta
+            G[v, u] -= eta
+            G[u, u] += eta
+            G[v, v] += eta
+        end
+        odd == (pd.crossings[i].sign > 0) && (correction += eta)
+    end
+
+    size(G, 1) <= 1 && return -correction
+    values = eigvals(Symmetric(Float64.(G[2:end, 2:end])))
+    tol = 1e-9 * max(1.0, maximum(abs, values))
+    count(>(tol), values) - count(<(-tol), values) - correction
 end
 
 """
@@ -1808,10 +1936,7 @@ The writhe `wr` is used for the normalization factor (-A)^{-3w} that
 converts the bracket polynomial into the Jones polynomial. A `PlanarDiagram`
 call must pass it: with the default `wr=0` the result is the unnormalized
 bracket, which is the Jones polynomial only for a diagram of writhe 0.
-!!! warning
-    The result is the Jones polynomial only when every crossing lists its arcs
-    as `Crossing` documents, counter-clockwise. `trefoil()`, `cinquefoil()` and
-    negative braid generators do not, and their results are wrong.
+`jones_polynomial(knot::Knot)` fills it in.
 
 # Algorithm
 1. For each of the 2^n states (A-smoothing or B-smoothing at each crossing),
@@ -2150,6 +2275,11 @@ homfly_polynomial(knot::Knot) = homfly_polynomial(to_pd(knot))
 signature(knot::Knot) = signature(to_pd(knot))
 determinant(knot::Knot) = determinant(to_pd(knot))
 
+function jones_polynomial(knot::Knot)
+    pd = to_pd(knot)
+    jones_polynomial(pd; wr=sum(c.sign for c in pd.crossings; init=0))
+end
+
 # ---------------------------------------------------------------------------
 # Graph conversion
 # ---------------------------------------------------------------------------
@@ -2236,21 +2366,21 @@ end
 # ---------------------------------------------------------------------------
 
 # Standard PD codes follow the KnotAtlas convention: X[a,b,c,d] with arcs
-# in counter-clockwise order. Under-strand: a -> c, Over-strand: d -> b.
+# in counter-clockwise order. Under-strand: a -> c. Over-strand: d -> b at a
+# positive crossing, b -> d at a negative one.
 
 """
     _trefoil_pd() -> PlanarDiagram
 
 Internal: standard right-handed trefoil PD code with 3 positive crossings.
-KnotAtlas convention: X[1,4,2,5], X[3,6,4,1], X[5,2,6,3].
+The KnotAtlas diagram X[1,4,2,5], X[3,6,4,1], X[5,2,6,3] is its mirror image.
 """
 function _trefoil_pd()
     # Right-hand trefoil (3_1): all positive crossings.
-    # KnotAtlas PD: X[1,4,2,5], X[3,6,4,1], X[5,2,6,3]
     pdcode([
-        (1, 4, 2, 5, 1),
-        (3, 6, 4, 1, 1),
-        (5, 2, 6, 3, 1),
+        (1, 5, 2, 4, 1),
+        (3, 1, 4, 6, 1),
+        (5, 3, 6, 2, 1),
     ])
 end
 
@@ -2258,19 +2388,19 @@ end
     _figure_eight_pd() -> PlanarDiagram
 
 Internal: standard figure-eight knot PD code with 4 crossings (alternating).
-KnotAtlas convention: X[4,2,5,1], X[8,6,1,5], X[6,3,7,4], X[2,7,3,8].
+The mirror image of the KnotAtlas diagram X[4,2,5,1], X[8,6,1,5], X[6,3,7,4],
+X[2,7,3,8]; the knot is its own mirror image.
 Signs are chosen so that the oriented Seifert smoothing produces 3 circles
 and the writhe is 0 (2 negative + 2 positive).
 """
 function _figure_eight_pd()
     # Figure-eight (4_1): alternating knot.
-    # KnotAtlas PD: X[4,2,5,1], X[8,6,1,5], X[6,3,7,4], X[2,7,3,8]
     # Signs (-1,-1,+1,+1) give 3 Seifert circles and writhe 0.
     pdcode([
-        (4, 2, 5, 1, -1),
-        (8, 6, 1, 5, -1),
-        (6, 3, 7, 4, 1),
-        (2, 7, 3, 8, 1),
+        (4, 1, 5, 2, -1),
+        (8, 5, 1, 6, -1),
+        (6, 4, 7, 3, 1),
+        (2, 8, 3, 7, 1),
     ])
 end
 
@@ -2283,11 +2413,11 @@ function _cinquefoil_pd()
     # 5_1: (2,5)-torus knot, all positive crossings.
     # Extension of the trefoil pattern to 5 crossings.
     pdcode([
-        (1, 6, 2, 7, 1),
-        (3, 8, 4, 9, 1),
-        (5, 10, 6, 1, 1),
-        (7, 2, 8, 3, 1),
-        (9, 4, 10, 5, 1),
+        (1, 7, 2, 6, 1),
+        (3, 9, 4, 8, 1),
+        (5, 1, 6, 10, 1),
+        (7, 3, 8, 2, 1),
+        (9, 5, 10, 4, 1),
     ])
 end
 
@@ -2559,7 +2689,7 @@ function from_braid_word(word::String)
         next_arc += 2
 
         # Build crossing in KnotAtlas PD convention X[a,b,c,d]:
-        # Under-strand: a -> c, Over-strand: d -> b.
+        # Under-strand: a -> c. Over-strand: d -> b if positive, b -> d if negative.
         # A braid generator SWAPS the strands at positions i and i+1: the
         # strand entering at position i exits at position i+1 and vice versa
         # (arc_out_i is the outgoing arc at POSITION i, which the strand
@@ -2574,8 +2704,8 @@ function from_braid_word(word::String)
             # Negative: strand entering at i+1 goes over, exiting at i.
             # Over-strand: arc_in_i1 -> arc_out_i
             # Under-strand: arc_in_i -> arc_out_i1
-            # X[under_in, over_out, under_out, over_in]
-            push!(crossings, Crossing((arc_in_i, arc_out_i, arc_out_i1, arc_in_i1), -1))
+            # X[under_in, over_in, under_out, over_out]
+            push!(crossings, Crossing((arc_in_i, arc_in_i1, arc_out_i1, arc_out_i), -1))
         end
 
         # Update current arcs for the strands.
