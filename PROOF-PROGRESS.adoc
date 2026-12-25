@@ -46,7 +46,7 @@ the KnotTheory.jl Julia package as of 2026-08-14. It consolidates information fr
 
 | Alexander polynomial | ✅ VERIFIED | Standard t^-1 - 1 + t for trefoil
 
-| Jones polynomial | ✅ VERIFIED | -t^-4 + t^-3 + t^-1 for trefoil
+| Jones polynomial | ✅ VERIFIED | t + t^3 - t^4 for trefoil
 
 | Conway polynomial | ✅ COMPLETE | Exported and implemented
 
@@ -137,7 +137,7 @@ All canonical knots are verified by the test suite for correct crossing numbers 
 
 | Alexander polynomial | Two-variable polynomial invariant | ✅ VERIFIED | trefoil: t^-1 - 1 + t
 
-| Jones polynomial | Quantum invariant from Kauffman bracket | ✅ VERIFIED | trefoil: -t^-4 + t^-3 + t^-1
+| Jones polynomial | Quantum invariant from Kauffman bracket | ✅ VERIFIED | trefoil: t + t^3 - t^4
 
 | Conway polynomial | Normalized Alexander polynomial | ✅ COMPLETE | Implemented
 
@@ -149,7 +149,7 @@ and arithmetic.
 
 **Test Verification:**
 - Alexander polynomial of trefoil: `t^-1 - 1 + t` — ✅ PASS
-- Jones polynomial of trefoil: `-t^-4 + t^-3 + t^-1` — ✅ PASS
+- Jones polynomial of trefoil: `t + t^3 - t^4` — ✅ PASS
 
 **Performance Caveat:** HOMFLY polynomial computation is exponential in crossing
 number. For knots beyond ~12 crossings, computation is impractical without

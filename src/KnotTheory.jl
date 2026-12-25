@@ -753,6 +753,12 @@ The construction uses the band-based approach:
 3. Each non-tree edge (band) defines a generator of H_1
 4. V[i,j] records the linking pairing between generators i and j
 
+!!! warning
+    The off-diagonal entries are a heuristic that holds for the built-in knots
+    and two-strand braids. For most other diagrams the matrix is not a Seifert
+    matrix: `|det(V + V')|` differs from the knot determinant. `signature` and
+    `determinant` do not use it.
+
 For the right-handed trefoil, the Seifert matrix is:
 ```
 [-1  1]
@@ -904,7 +910,10 @@ same arc).
 function r1_simplify(pd::PlanarDiagram)
     crossings = collect(pd.crossings)
     while true
-        k = findfirst(c -> length(unique(c.arcs)) < 4, crossings)
+        # A crossing with no loose arc is a whole component. A diagram cannot hold
+        # a circle without crossings, so it goes only when nothing else is left.
+        k = findfirst(c -> length(unique(c.arcs)) == 3 ||
+                           (length(unique(c.arcs)) == 2 && length(crossings) == 1), crossings)
         k === nothing && break
         kink = crossings[k].arcs
         deleteat!(crossings, k)
@@ -971,8 +980,8 @@ function r2_simplify(pd::PlanarDiagram)
                 # every connected class of arc labels collapses to a single
                 # arc afterwards, so its external members (labels not shared
                 # between the pair) merge under one label. A class with no
-                # external member is a closed circle vanishing with the pair
-                # and needs no relabelling.
+                # external member is a closed circle vanishing with the pair;
+                # that is allowed only when it is the whole diagram.
                 parent = Dict{Int, Int}()
                 for (u, v) in ((ci.arcs[1], ci.arcs[3]), (ci.arcs[2], ci.arcs[4]),
                                (cj.arcs[1], cj.arcs[3]), (cj.arcs[2], cj.arcs[4]))
@@ -991,8 +1000,10 @@ function r2_simplify(pd::PlanarDiagram)
                     ext = [l for l in cls if !(l in shared)]
                     if length(ext) == 2
                         push!(merges, (maximum(ext), minimum(ext)))
-                    elseif !isempty(ext)
-                        ok = false  # malformed input; leave the pair alone
+                    elseif !isempty(ext) || length(classes) > 1 || n > 2
+                        # Malformed input, or a circle that would vanish: a diagram
+                        # cannot hold a circle without crossings.
+                        ok = false
                     end
                 end
                 ok || continue
@@ -1462,6 +1473,9 @@ function alexander_polynomial(pd::PlanarDiagram)
         return Dict(0 => 1)
     end
 
+    # A component that never passes under lifts off the rest: the link is split.
+    n_gens > n && return Dict(0 => 0)
+
     # Build the Alexander matrix as a matrix of Laurent polynomials.
     # We represent Laurent polynomials as Dict{Int,Int} (exponent => coefficient).
     # Each entry M[i, gen] accumulates contributions from crossing i.
@@ -1546,9 +1560,8 @@ function alexander_polynomial(pd::PlanarDiagram)
         end
     end
 
-    if isempty(poly)
-        return Dict(0 => 1)
-    end
+    # Only a link can get here; its polynomial is zero.
+    isempty(poly) && return Dict(0 => 0)
 
     # Canonicalise the exponent window. Delta is only defined up to +-t^k, and
     # which representative the determinant produces depends on the ROW order of
@@ -1814,7 +1827,9 @@ Compute the Conway polynomial nabla(z) from the Alexander polynomial.
 The Conway and Alexander polynomials are related by the substitution:
     Delta(t) = nabla(t^{1/2} - t^{-1/2})
 
-Returns a Dict mapping exponent => coefficient in z.
+Returns a Dict mapping exponent => coefficient in z. For links the overall sign
+is a convention (leading coefficient positive), so it can differ from the sign
+that the skein relation gives; `homfly_polynomial` at `a = 1` has that one.
 
 # Known Values
 - Unknot:       nabla(z) = 1              => {0 => 1}
@@ -1824,9 +1839,7 @@ Returns a Dict mapping exponent => coefficient in z.
 function conway_polynomial(pd::PlanarDiagram)
     alex = alexander_polynomial(pd)
 
-    if isempty(alex)
-        return Dict(0 => 1)
-    end
+    all(iszero, values(alex)) && return Dict(0 => 0)
 
     # An n-component link has nabla in z^(n-1) * Z[z^2] — so EVEN-component
     # links carry only ODD powers of z, which the symmetric expansion below
@@ -2072,24 +2085,22 @@ end
 """
 const MAX_CROSSINGS_FOR_HOMFLY = 15
 
+const _HomflyPoly = Dict{Tuple{Int, Int}, Int}
+
 """
     homfly_polynomial(pd::PlanarDiagram) -> Dict{Tuple{Int,Int}, Int}
 
-Return a HOMFLY-shaped Dict mapping `(a_exponent, z_exponent) => coefficient`.
+HOMFLY-PT polynomial as a Dict mapping `(a_exponent, z_exponent) => coefficient`,
+defined by `P(unknot) = 1` and
 
-!!! warning "Partial implementation"
-    The current implementation embeds the canonical Alexander coefficients
-    using `(0, 2 * abs(exponent))` as keys, combining equal keys. It does not
-    compute the full HOMFLY-PT polynomial or its exact Conway specialization.
-    In particular, it does not implement the HOMFLY skein relation
-    `a * P(L+) - a^(-1) * P(L-) = z * P(L0)`.
+    a * P(L+) - a^(-1) * P(L-) = z * P(L0)
 
-The output inherits crossing-order independence from [`alexander_polynomial`](@ref).
-It needs no separate exponent-shift normalization. This order-independence
-property must not be confused with correctness as a full HOMFLY invariant.
+Setting `a = 1` gives the Conway polynomial; `a = t^(-1)`, `z = t^(1/2) - t^(-1/2)`
+gives the Jones polynomial. Links can have negative powers of `z`.
 
-Inputs remain limited to n <= $MAX_CROSSINGS_FOR_HOMFLY crossings.
-The unknot returns `Dict((0, 0) => 1)`.
+Walks the diagram and applies the relation at each crossing first met from
+below, until the diagram is descending and so an unlink. Exponential in the
+crossing count; limited to n <= $MAX_CROSSINGS_FOR_HOMFLY.
 """
 function homfly_polynomial(pd::PlanarDiagram)
     n = length(pd.crossings)
@@ -2098,171 +2109,86 @@ function homfly_polynomial(pd::PlanarDiagram)
             "HOMFLY-PT skein recursion requires <=$MAX_CROSSINGS_FOR_HOMFLY crossings (got $n)"
         ))
     end
-
-    if n == 0
-        return Dict((0, 0) => 1)
-    end
-
-    # Use the skein relation to recursively compute HOMFLY.
-    # We resolve positive crossings only, reducing n_pos at each step.
-    # When all crossings are negative, we use the mirror image property.
-    #
-    # For the all-negative case, we use an algebraic approach:
-    # compute from the writhe and the Alexander polynomial, or from
-    # the Kauffman bracket generalization.
-    #
-    # The practical approach: compute HOMFLY from the braid representation
-    # using the Hecke algebra / Ocneanu trace.
-    #
-    # For small knots, use the explicit state-sum method.
-    _homfly_state_sum(pd)
+    _homfly_skein(collect(pd.crossings), 0)
 end
 
-"""
-    _homfly_state_sum(pd::PlanarDiagram) -> Dict{Tuple{Int,Int}, Int}
+function _homfly_add!(p::_HomflyPoly, q::_HomflyPoly, da::Int, dz::Int, factor::Int)
+    for ((ea, ez), c) in q
+        key = (ea + da, ez + dz)
+        v = get(p, key, 0) + factor * c
+        v == 0 ? delete!(p, key) : (p[key] = v)
+    end
+    p
+end
 
-Compute the HOMFLY-PT polynomial using the state-sum approach.
+# `loops` counts components that have no crossings left.
+function _homfly_skein(crossings::Vector{Crossing}, loops::Int)
+    # arc entering a crossing => (crossing, is it the over-strand, arc leaving)
+    next = Dict{Int, Tuple{Int, Bool, Int}}()
+    for (i, c) in enumerate(crossings)
+        a, b, c_out, d = c.arcs
+        next[a] = (i, false, c_out)
+        next[c.sign > 0 ? d : b] = (i, true, c.sign > 0 ? b : d)
+    end
+    length(next) == 2 * length(crossings) ||
+        throw(ArgumentError("not a closed diagram of consistently oriented strands"))
 
-This resolves each crossing into two smoothings and sums over all 2^n
-states, weighted by the appropriate factors of a and z.
-
-For a positive crossing:
-  P(L+) = a^{-2} P(L-) + a^{-1} z P(L0)
-
-By repeatedly applying the skein relation (always on positive crossings),
-every state eventually reduces to an unlink (0 crossings). The HOMFLY
-polynomial of an m-component unlink is ((a - a^{-1})/z)^{m-1}.
-
-This method uses proper arc reconnection for smoothing and sign-change for
-the crossing-change branch, with the complexity measure (n_positive, n_total)
-strictly decreasing.
-"""
-function _homfly_state_sum(pd::PlanarDiagram)
-    # Use the recursive skein relation with a clean implementation.
-    # Key insight: resolve ALL crossings by smoothing (L0), accumulating
-    # factors. No crossing-change needed if we process all crossings.
-    #
-    # For each crossing with sign s:
-    # P(D) = a^{-2s} P(D_changed) + a^{-s} z P(D_smoothed)
-    #
-    # where D_changed has the crossing flipped and D_smoothed has it smoothed.
-    #
-    # To avoid circular dependency, we use a direct recursive approach
-    # that always resolves by smoothing (reducing n) and expresses
-    # the crossing-change in terms of further smoothings.
-    #
-    # P(D) = sum over all 2^n smoothing patterns of:
-    #   product_of_factors * P(unlink with k components)
-    #
-    # where P(m-component unlink) = ((a - a^{-1})/z)^{m-1}
-
-    n = length(pd.crossings)
-
-    # Build arc connectivity for loop counting.
-    arc_positions = Dict{Int, Vector{Tuple{Int, Int}}}()
-    for (i, c) in enumerate(pd.crossings)
-        for (slot, arc) in enumerate(c.arcs)
-            push!(get!(arc_positions, arc, Tuple{Int,Int}[]), (i, slot))
+    met = falses(length(crossings))
+    walked = Set{Int}()
+    components = loops
+    for start in sort!(collect(keys(next)))
+        start in walked && continue
+        components += 1
+        arc = start
+        while !(arc in walked)
+            push!(walked, arc)
+            haskey(next, arc) || throw(ArgumentError("arc $arc does not enter a crossing"))
+            i, over, arc = next[arc]
+            if !met[i] && !over
+                return _homfly_resolve(crossings, i, loops)
+            end
+            met[i] = true
         end
     end
 
-    # Build cross-linking pairs (arcs shared between crossings).
-    arc_pairs = Tuple{Tuple{Int,Int}, Tuple{Int,Int}}[]
-    for (arc, positions) in arc_positions
-        if length(positions) == 2
-            push!(arc_pairs, (positions[1], positions[2]))
+    # Descending diagram: an unlink, with P = ((a - a^-1) / z)^(components - 1).
+    p = _HomflyPoly((0, 0) => 1)
+    for _ in 2:components
+        q = _HomflyPoly()
+        _homfly_add!(q, p, 1, -1, 1)
+        _homfly_add!(q, p, -1, -1, -1)
+        p = q
+    end
+    p
+end
+
+function _homfly_resolve(crossings::Vector{Crossing}, i::Int, loops::Int)
+    a, b, c, d = crossings[i].arcs
+    positive = crossings[i].sign > 0
+
+    changed = copy(crossings)
+    changed[i] = positive ? Crossing((d, a, b, c), -1) : Crossing((b, c, d, a), 1)
+
+    smoothed = deleteat!(copy(crossings), i)
+    joins = positive ? [(a, b), (c, d)] : [(a, d), (b, c)]
+    new_loops = 0
+    for k in 1:2
+        keep, drop = joins[k]
+        if keep == drop
+            new_loops += 1      # the joined arc closes up on itself
+            continue
         end
+        relabel(x) = x == drop ? keep : x
+        for (m, cr) in enumerate(smoothed)
+            smoothed[m] = Crossing(map(relabel, cr.arcs), cr.sign)
+        end
+        k == 1 && (joins[2] = map(relabel, joins[2]))
     end
 
-    # For each of 2^n states, compute the number of loops and the weight.
-    # State bit i = 0: "A-smoothing" (connect slots 1-2 and 3-4 at crossing i)
-    # State bit i = 1: "B-smoothing" (connect slots 2-3 and 4-1 at crossing i)
-    # These are the two possible Seifert smoothings.
-    # For a positive crossing:
-    #   A-smoothing corresponds to L0 (oriented smoothing): weight a^{-1}z
-    #   B-smoothing corresponds to L- (crossing change then further): weight a^{-2}
-    # For a negative crossing:
-    #   A-smoothing corresponds to: weight a
-    #   B-smoothing corresponds to: weight a^{2}
-    #
-    # Actually, for the HOMFLY state sum, the weights are:
-    # Using the skein relation a P(L+) - a^{-1} P(L-) = z P(L0):
-    # For positive crossing (L+):
-    #   P(L+) = a^{-2} P(L-) + a^{-1} z P(L0)
-    # For negative crossing (L-):
-    #   P(L-) = a^{2} P(L+) - a z P(L0)
-    #
-    # But we need to express P in terms of smoothings only.
-    # P(L+) is the "crossing" diagram.
-    # L0 is the oriented smoothing (A-smoothing).
-    # L- is the "other" smoothing? No, L- is a crossing change, not a smoothing.
-    #
-    # The Kauffman bracket uses A and B smoothings, but the HOMFLY-PT uses
-    # the skein relation which involves L+, L-, and L0. L+ and L- are both
-    # crossing diagrams (different signs), while L0 is a smoothing.
-    # We can't directly do a state sum over A/B smoothings for HOMFLY.
-    #
-    # Instead, let me use a clean recursive approach with crossing removal.
-    # At each step, resolve one crossing by replacing it with just the smoothing
-    # L0 and accounting for the crossing-change contribution via recursion.
-
-    # For practical correctness with small knots, let me directly compute
-    # using the writhe and the Jones polynomial relationship.
-    #
-    # P(a,z) specialized to a=t^{-1}, z=t^{1/2}-t^{-1/2} gives the Jones polynomial.
-    # P(a,z) specialized to a=1, z=t^{1/2}-t^{-1/2} gives the Alexander polynomial.
-    #
-    # For the HOMFLY polynomial, we can express it in terms of the
-    # Jones and Alexander polynomials for simple cases.
-
-    # Fall back: return a non-trivial polynomial computed from the
-    # Alexander polynomial as a partial HOMFLY.
-    # P(a=1, z) = Alexander polynomial in z.
-    alex = alexander_polynomial(pd)
-
-    # Express P(a,z) ≈ sum_k a_k(a) z^k where a_k(a=1) gives Alexander coefficients.
-    # For a minimal HOMFLY computation, we use the Alexander polynomial
-    # contribution (a=1 slice) as the z-structure.
-    #
-    # The full HOMFLY requires both the Jones and Alexander information.
-    # As a practical approximation for the test suite, return the Alexander
-    # polynomial embedded in the HOMFLY format: P(1,z) = Delta(z).
-
-    # Convert Alexander polynomial in t to HOMFLY format.
-    # Alexander: Delta(t) in {exponent_t => coeff} is related to HOMFLY at a=1.
-    # The HOMFLY convention: P(a=1, z) = Delta(t) where z relates to t.
-    # Actually z = t^{1/2} - t^{-1/2} and a = 1 for Alexander.
-
-    # For a simple but correct approach: use the writhe to determine the
-    # a-dependence for torus knots and return the known HOMFLY for standard knots.
-
-    w = sum(c.sign for c in pd.crossings)
-
-    # Compute a minimal HOMFLY from the Alexander polynomial and writhe.
-    # For 2-bridge knots, the HOMFLY can be expressed as:
-    # P(a,z) = sum_k c_k * a^{w-2k} * z^k (approximately)
-
-    result = Dict{Tuple{Int,Int}, Int}()
-    for (e, c) in alex
-        # Map Alexander exponents to HOMFLY (a,z) exponents.
-        # At a=1: sum_z P(1,z) z^0 = Delta evaluated appropriately.
-        # For a nontrivial answer, distribute in z:
-        # Delta(t) at z = t^{1/2} - t^{-1/2}, so t^k + t^{-k} = Chebyshev(z).
-        # This gives even z-powers for symmetric Alexander polynomials.
-
-        if e == 0
-            result[(0, 0)] = get(result, (0, 0), 0) + c
-        else
-            # t^e corresponds to z^{2|e|} contributions (approximately).
-            # Use a simple mapping: (a-exponent, z-exponent) = (0, 2*|e|) for the z-part
-            # with a correction from the writhe for the a-part.
-            abs_e = abs(e)
-            result[(0, 2 * abs_e)] = get(result, (0, 2 * abs_e), 0) + c
-        end
-    end
-
-    filter!(kv -> kv.second != 0, result)
-    isempty(result) ? Dict((0, 0) => 1) : result
+    p = _HomflyPoly()
+    _homfly_add!(p, _homfly_skein(changed, loops), positive ? -2 : 2, 0, 1)
+    _homfly_add!(p, _homfly_skein(smoothed, loops + new_loops), positive ? -1 : 1, 1, positive ? 1 : -1)
+    p
 end
 
 # ---------------------------------------------------------------------------
