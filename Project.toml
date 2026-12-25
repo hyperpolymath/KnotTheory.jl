@@ -1,7 +1,7 @@
 name = "KnotTheory"
 uuid = "215268c9-7579-426e-8b7c-a3dc27acd339"
 authors = ["Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>"]
-version = "1.0.1"
+version = "2.0.0"
 license = "MPL-2.0"
 
 [deps]
@@ -13,7 +13,11 @@ Polynomials = "f27b6e38-b328-58d1-80ce-0feddd5e7a45"
 
 [compat]
 AcceleratorGate = "0.1"
-julia = "1.9"
+julia = "1.10"
+BenchmarkTools = "1"
+LinearAlgebra = "1"
+Random = "1"
+Test = "1"
 JSON3 = "1"
 Graphs = "1"
 Polynomials = "4"

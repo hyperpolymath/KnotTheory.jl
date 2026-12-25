@@ -1,6 +1,6 @@
-link:TOPOLOGY.md[image:https://img.shields.io/badge/Project-Topology-9558B2[Project
+link:TOPOLOGY.adoc[image:https://img.shields.io/badge/Project-Topology-9558B2[Project
 Topology]]
-link:TOPOLOGY.md[image:https://img.shields.io/badge/Completion-100%25-brightgreen[Completion
+link:TOPOLOGY.adoc[image:https://img.shields.io/badge/Completion-100%25-brightgreen[Completion
 Status]]
 https://www.bestpractices.dev/en/projects/new?repo_url=https://github.com/hyperpolymath/KnotTheory.jl[image:https://img.shields.io/badge/OpenSSF-Best_Practices-green?logo=opensourcesecurity[OpenSSF
 Best Practices]]
@@ -13,19 +13,13 @@ import/export helpers.
 
 == Installation
 
-=== From Julia REPL
+KnotTheory is not yet in the General registry, and neither is its dependency
+AcceleratorGate, so both are added by URL. Julia 1.10 or later is required.
 
 [source,julia]
 ----
 using Pkg
-Pkg.add("KnotTheory")
-----
-
-=== From Git (Development)
-
-[source,julia]
-----
-using Pkg
+Pkg.add(url="https://github.com/hyperpolymath/AcceleratorGate.jl")
 Pkg.add(url="https://github.com/hyperpolymath/KnotTheory.jl")
 ----
 
@@ -36,10 +30,18 @@ Pkg.add(url="https://github.com/hyperpolymath/KnotTheory.jl")
 using KnotTheory
 
 k = trefoil()
-println(crossing_number(k))       # 3
-println(alexander_polynomial(k))   # t^-1 - 1 + t
-println(jones_polynomial(k))       # -t^-4 + t^-3 + t^-1
+crossing_number(k)        # 3
+alexander_polynomial(k)   # Dict(-1 => 1, 0 => -1, 1 => 1), that is t^-1 - 1 + t
+determinant(k)            # 3
+signature(k)              # -2
+jones_polynomial(k)       # t + t^3 - t^4; keys are quarters of t
+homfly_polynomial(k)      # 2a^-2 - a^-4 + a^-2 z^2; keys are (a, z) exponents
 ----
+
+== Known Problems
+
+* For links, the sign of `+conway_polynomial+` is a convention and can differ from the
+sign given by the skein relation.
 
 == Features
 
@@ -97,12 +99,12 @@ extension.
 [cols=",",options="header",]
 |===
 |Function |Description
-|`+crossing_number(k)+` |Minimum crossing number
-|`+writhe(pd)+` |Sum of crossing signs
-|`+linking_number(pd)+` |Linking number for two-component links
-|`+signature(k)+` |Knot signature (from Seifert matrix)
-|`+determinant(k)+` |Knot determinant (
-|det(V + V^T) |)
+|`+crossing_number(k)+` |Number of crossings in the stored diagram
+|`+writhe(k)+` |Sum of crossing signs
+|`+linking_number(link, a, b)+` |Linking number of components `+a+` and `+b+`
+|`+signature(k)+` |Knot signature (Gordon-Litherland formula)
+|`+determinant(k)+` |Knot determinant, the absolute value of the Alexander
+polynomial at -1
 |===
 
 === Polynomial Invariants
@@ -112,12 +114,13 @@ extension.
 |Function |Description
 |`+alexander_polynomial(k)+` |Alexander polynomial via Seifert matrix
 
-|`+jones_polynomial(k)+` |Jones polynomial via skein relation
+|`+jones_polynomial(k)+` |Jones polynomial via the Kauffman bracket. For a planar
+diagram, pass the writhe: `+jones_polynomial(pd; wr)+`
 
 |`+conway_polynomial(k)+` |Conway polynomial (substitution from
 Alexander)
 
-|`+homfly_polynomial(k)+` |HOMFLY-PT two-variable polynomial
+|`+homfly_polynomial(k)+` |HOMFLY-PT polynomial via the skein relation
 |===
 
 === Seifert Theory
@@ -190,8 +193,8 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. -e 'using Pkg; Pkg.test()'
 ----
 
-285 tests across 25 test sets covering all exported functions, invariant
-consistency, and known values from knot tables.
+The suite covers the exported functions, invariant consistency, and known values
+from knot tables.
 
 == External Integration API
 

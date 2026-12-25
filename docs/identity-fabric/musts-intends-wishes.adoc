@@ -37,7 +37,7 @@ the pure-mathematics companion the engine may optionally use.
   kept deliberately separate from persistence/engine concerns; remain consumable
   by Skein.jl as a *weak-dependency / package extension* (never forcing itself as
   a hard dependency on consumers); SPDX/REUSE compliance; keep the tagged release
-  line honest (currently `v1.0.1`); the test baseline green before any release.
+  line honest (currently `v2.0.0`); the test baseline green before any release.
 
 | *INTEND*
 | Raise READINESS above `C`; discharge the obligations recorded in
