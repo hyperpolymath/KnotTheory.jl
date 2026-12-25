@@ -1,6 +1,6 @@
-link:TOPOLOGY.md[image:https://img.shields.io/badge/Project-Topology-9558B2[Project
+link:TOPOLOGY.adoc[image:https://img.shields.io/badge/Project-Topology-9558B2[Project
 Topology]]
-link:TOPOLOGY.md[image:https://img.shields.io/badge/Completion-100%25-brightgreen[Completion
+link:TOPOLOGY.adoc[image:https://img.shields.io/badge/Completion-100%25-brightgreen[Completion
 Status]]
 https://www.bestpractices.dev/en/projects/new?repo_url=https://github.com/hyperpolymath/KnotTheory.jl[image:https://img.shields.io/badge/OpenSSF-Best_Practices-green?logo=opensourcesecurity[OpenSSF
 Best Practices]]
@@ -13,19 +13,13 @@ import/export helpers.
 
 == Installation
 
-=== From Julia REPL
+KnotTheory is not yet in the General registry, and neither is its dependency
+AcceleratorGate, so both are added by URL. Julia 1.10 or later is required.
 
 [source,julia]
 ----
 using Pkg
-Pkg.add("KnotTheory")
-----
-
-=== From Git (Development)
-
-[source,julia]
-----
-using Pkg
+Pkg.add(url="https://github.com/hyperpolymath/AcceleratorGate.jl")
 Pkg.add(url="https://github.com/hyperpolymath/KnotTheory.jl")
 ----
 
@@ -36,10 +30,29 @@ Pkg.add(url="https://github.com/hyperpolymath/KnotTheory.jl")
 using KnotTheory
 
 k = trefoil()
-println(crossing_number(k))       # 3
-println(alexander_polynomial(k))   # t^-1 - 1 + t
-println(jones_polynomial(k))       # -t^-4 + t^-3 + t^-1
+crossing_number(k)        # 3
+alexander_polynomial(k)   # Dict(-1 => 1, 0 => -1, 1 => 1), that is t^-1 - 1 + t
+determinant(k)            # 3
+signature(k)              # -2
+
+b = from_braid_word("s1.s1.s1.s2")       # also a trefoil
+jones_polynomial(b.pd; wr=writhe(b))     # t + t^3 - t^4; keys are quarters of t
 ----
+
+== Known Problems
+
+These results are wrong today. The first two are recorded as broken tests.
+
+* `+jones_polynomial+` is wrong for `+trefoil()+`, `+cinquefoil()+` and braid words
+with negative generators, whose crossings list their arcs in the opposite order
+to the documented one.
+* `+signature+`, `+seifert_circles+` and `+seifert_matrix+` are wrong for diagrams
+built from positive braid words, for the same reason.
+* `+homfly_polynomial+` does not compute the HOMFLY-PT polynomial. It returns the
+Alexander coefficients in a two-variable form.
+* `+to_braid_word+` is a guess for any knot not built by `+from_braid_word+`.
+* `+from_dt+` and `+from_gauss+` give every crossing of an alternating code the same
+sign, so for 6_1, 6_2, 6_3, 7_6 and 7_7 only the determinant can be trusted.
 
 == Features
 
@@ -49,7 +62,8 @@ links.
 JSON serialization.
 * *Classical invariants*: crossing number, writhe, linking number,
 signature, determinant.
-* *Polynomial invariants*: Alexander, Jones, Conway, and HOMFLY-PT.
+* *Polynomial invariants*: Alexander, Jones and Conway; HOMFLY-PT is a placeholder
+(see Known Problems).
 * *Seifert theory*: Seifert circles, Seifert matrix, braid index
 estimate.
 * *Reidemeister simplification*: R1, R2, R3 moves and combined
@@ -97,9 +111,9 @@ extension.
 [cols=",",options="header",]
 |===
 |Function |Description
-|`+crossing_number(k)+` |Minimum crossing number
-|`+writhe(pd)+` |Sum of crossing signs
-|`+linking_number(pd)+` |Linking number for two-component links
+|`+crossing_number(k)+` |Number of crossings in the stored diagram
+|`+writhe(k)+` |Sum of crossing signs
+|`+linking_number(link, a, b)+` |Linking number of components `+a+` and `+b+`
 |`+signature(k)+` |Knot signature (from Seifert matrix)
 |`+determinant(k)+` |Knot determinant (
 |det(V + V^T) |)
@@ -112,12 +126,12 @@ extension.
 |Function |Description
 |`+alexander_polynomial(k)+` |Alexander polynomial via Seifert matrix
 
-|`+jones_polynomial(k)+` |Jones polynomial via skein relation
+|`+jones_polynomial(pd; wr)+` |Jones polynomial via the Kauffman bracket; `+wr+` is the writhe
 
 |`+conway_polynomial(k)+` |Conway polynomial (substitution from
 Alexander)
 
-|`+homfly_polynomial(k)+` |HOMFLY-PT two-variable polynomial
+|`+homfly_polynomial(k)+` |Placeholder, not the HOMFLY-PT polynomial
 |===
 
 === Seifert Theory
@@ -190,8 +204,8 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. -e 'using Pkg; Pkg.test()'
 ----
 
-285 tests across 25 test sets covering all exported functions, invariant
-consistency, and known values from knot tables.
+The suite covers the exported functions, invariant consistency, and known values
+from knot tables.
 
 == External Integration API
 

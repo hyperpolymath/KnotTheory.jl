@@ -424,6 +424,12 @@ to_dt(knot::Knot) = knot.dt === nothing ? to_dt(to_pd(knot)) : knot.dt
 Construct a planar diagram from a DT code. Uses known canonical diagrams for
 standard knots when available; otherwise applies a deterministic generic
 construction through the induced Gauss code.
+
+!!! warning
+    The generic construction gives every crossing of an alternating code the
+    same sign. For knots whose diagrams mix signs (6_1, 6_2, 6_3, 7_6 and 7_7 in
+    `knot_table()`) the determinant is still right, but the other invariants of
+    the returned diagram are not.
 """
 from_dt(dt::DTCode) = from_dt(dt.code)
 function from_dt(code::AbstractVector{<:Integer})
@@ -873,6 +879,15 @@ function r1_simplify(pd::PlanarDiagram)
     PlanarDiagram(crossings, pd.components)
 end
 
+# Path-halving-free union-find lookup over a sparse parent map (labels
+# absent from the map are their own roots).
+function _r2_uf_find(parent::Dict{Int, Int}, x::Int)
+    while get(parent, x, x) != x
+        x = parent[x]
+    end
+    x
+end
+
 """
     r2_simplify(pd::PlanarDiagram) -> PlanarDiagram
 
@@ -886,15 +901,6 @@ Detects pairs of crossings (i, j) where:
 When a bigon pair is found, both crossings are removed and their external
 arcs are reconnected. The process repeats until no more R2 pairs exist.
 """
-# Path-halving-free union-find lookup over a sparse parent map (labels
-# absent from the map are their own roots).
-function _r2_uf_find(parent::Dict{Int, Int}, x::Int)
-    while get(parent, x, x) != x
-        x = parent[x]
-    end
-    x
-end
-
 function r2_simplify(pd::PlanarDiagram)
     crossings = collect(pd.crossings)
     changed = true
@@ -1799,7 +1805,13 @@ quarter-integer units of t (multiplied by 4 to stay in integers), so
 an entry `k => c` means the term c * t^{k/4}.
 
 The writhe `wr` is used for the normalization factor (-A)^{-3w} that
-converts the bracket polynomial into the Jones polynomial.
+converts the bracket polynomial into the Jones polynomial. A `PlanarDiagram`
+call must pass it: with the default `wr=0` the result is the unnormalized
+bracket, which is the Jones polynomial only for a diagram of writhe 0.
+!!! warning
+    The result is the Jones polynomial only when every crossing lists its arcs
+    as `Crossing` documents, counter-clockwise. `trefoil()`, `cinquefoil()` and
+    negative braid generators do not, and their results are wrong.
 
 # Algorithm
 1. For each of the 2^n states (A-smoothing or B-smoothing at each crossing),
@@ -2129,6 +2141,16 @@ function _homfly_state_sum(pd::PlanarDiagram)
 end
 
 # ---------------------------------------------------------------------------
+# Invariants of a `Knot`, through its planar diagram
+# ---------------------------------------------------------------------------
+
+alexander_polynomial(knot::Knot) = alexander_polynomial(to_pd(knot))
+conway_polynomial(knot::Knot) = conway_polynomial(to_pd(knot))
+homfly_polynomial(knot::Knot) = homfly_polynomial(to_pd(knot))
+signature(knot::Knot) = signature(to_pd(knot))
+determinant(knot::Knot) = determinant(to_pd(knot))
+
+# ---------------------------------------------------------------------------
 # Graph conversion
 # ---------------------------------------------------------------------------
 
@@ -2201,9 +2223,11 @@ end
 
 Plot a planar diagram. Requires the CairoMakie extension to be loaded.
 Install CairoMakie and load it (`using CairoMakie`) to enable this function.
-The extension overrides this method with a full graphical implementation.
+The extension adds the `PlanarDiagram` method that draws the diagram.
 """
-function plot_pd(pd::PlanarDiagram)
+# Untyped, so that the extension adds a method instead of overwriting this one,
+# which Julia does not allow during precompilation.
+function plot_pd(pd)
     error("plot_pd requires CairoMakie; add it to your environment and load it to enable plotting.")
 end
 
@@ -2412,16 +2436,16 @@ function knot_table()
         :figure_eight => (name=:figure_eight,        dt=[4, 6, 8, 2],       crossings=4, description="Figure-eight knot, simplest alternating 4-crossing knot"),
         Symbol("5_1") => (name=Symbol("5_1"),        dt=[6, 8, 10, 2, 4],   crossings=5, description="Cinquefoil / Solomon's seal / (2,5)-torus knot"),
         Symbol("5_2") => (name=Symbol("5_2"),        dt=[4, 8, 10, 2, 6],   crossings=5, description="Three-twist knot"),
-        Symbol("6_1") => (name=Symbol("6_1"),        dt=[4, 8, 12, 2, 10, 6],   crossings=6, description="Stevedore knot"),
+        Symbol("6_1") => (name=Symbol("6_1"),        dt=[4, 8, 12, 10, 2, 6],   crossings=6, description="Stevedore knot"),
         Symbol("6_2") => (name=Symbol("6_2"),        dt=[4, 8, 10, 12, 2, 6],   crossings=6, description="Miller Institute knot"),
         Symbol("6_3") => (name=Symbol("6_3"),        dt=[4, 8, 10, 2, 12, 6],   crossings=6, description="6-crossing alternating knot"),
         Symbol("7_1") => (name=Symbol("7_1"),        dt=[8, 10, 12, 14, 2, 4, 6],   crossings=7, description="(2,7)-torus knot"),
         Symbol("7_2") => (name=Symbol("7_2"),        dt=[4, 10, 14, 12, 2, 8, 6],   crossings=7, description="7-crossing twist knot"),
-        Symbol("7_3") => (name=Symbol("7_3"),        dt=[4, 10, 12, 14, 2, 6, 8],   crossings=7, description="7-crossing alternating knot"),
-        Symbol("7_4") => (name=Symbol("7_4"),        dt=[6, 10, 14, 12, 2, 4, 8],   crossings=7, description="7-crossing alternating knot"),
-        Symbol("7_5") => (name=Symbol("7_5"),        dt=[6, 10, 14, 8, 2, 4, 12],   crossings=7, description="7-crossing alternating knot"),
-        Symbol("7_6") => (name=Symbol("7_6"),        dt=[4, 10, 14, 8, 2, 12, 6],   crossings=7, description="7-crossing alternating knot"),
-        Symbol("7_7") => (name=Symbol("7_7"),        dt=[8, 10, 12, 14, 4, 2, 6],   crossings=7, description="7-crossing alternating knot"),
+        Symbol("7_3") => (name=Symbol("7_3"),        dt=[6, 10, 12, 14, 2, 4, 8],   crossings=7, description="7-crossing alternating knot"),
+        Symbol("7_4") => (name=Symbol("7_4"),        dt=[6, 10, 12, 14, 4, 2, 8],   crossings=7, description="7-crossing alternating knot"),
+        Symbol("7_5") => (name=Symbol("7_5"),        dt=[4, 10, 12, 14, 2, 8, 6],   crossings=7, description="7-crossing alternating knot"),
+        Symbol("7_6") => (name=Symbol("7_6"),        dt=[4, 8, 12, 2, 14, 6, 10],   crossings=7, description="7-crossing alternating knot"),
+        Symbol("7_7") => (name=Symbol("7_7"),        dt=[4, 8, 10, 12, 2, 14, 6],   crossings=7, description="7-crossing alternating knot"),
     )
 end
 
@@ -2593,8 +2617,10 @@ algorithm that reads off crossing generators in diagram order.
 
 Returns a string like `"s1.s1.s1"` for the trefoil.
 
-Note: The derived braid word may not be the minimal-length representative.
-For a canonical braid word, further braid group simplification would be needed.
+!!! warning
+    For knots not built by `from_braid_word`, the derived word is a heuristic
+    and its closure is in general a different knot. `to_braid_word(trefoil())`
+    gives `"s1.s1.s2"`, whose closure is not a trefoil.
 
 # Examples
 ```julia

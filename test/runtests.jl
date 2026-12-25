@@ -313,6 +313,45 @@ using KnotTheory
         @test offset isa Int
     end
 
+    @testset "Jones polynomial and signature known values" begin
+        # Exponents are in quarters of t. A positive diagram is the right-handed form.
+        jones(k) = filter(kv -> kv.second != 0, jones_polynomial(k.pd; wr=writhe(k)))
+        right_trefoil = Dict(4 => 1, 12 => 1, 16 => -1)
+        left_trefoil = Dict(-4 => 1, -12 => 1, -16 => -1)
+
+        @test jones(from_braid_word("s1")) == Dict(0 => 1)
+        @test jones(from_braid_word("s1.s1.s1.s2")) == right_trefoil
+        @test jones(from_braid_word("s1.s1.s1.s1.s1")) ==
+              Dict(8 => 1, 16 => 1, 20 => -1, 24 => 1, 28 => -1)
+        @test jones(figure_eight()) == Dict(-8 => 1, -4 => -1, 0 => 1, 4 => -1, 8 => 1)
+
+        # Known defect: the built-in diagrams and the negative braid generators
+        # list their arcs in the opposite order to the one `Crossing` documents,
+        # and the Seifert code follows them rather than the positive braids.
+        @test_broken jones(trefoil()) == right_trefoil
+        @test_broken jones(from_braid_word("S1.S1.S1")) == left_trefoil
+        @test_broken signature(from_braid_word("s1").pd) == 0
+        @test_broken signature(from_braid_word("s1.s1.s1.s2").pd) == signature(trefoil().pd)
+    end
+
+    @testset "Invariants accept a Knot" begin
+        for k in (unknot(), trefoil(), figure_eight(), cinquefoil())
+            for f in (alexander_polynomial, conway_polynomial, homfly_polynomial, signature, determinant)
+                @test f(k) == f(k.pd)
+            end
+        end
+    end
+
+    @testset "Knot table determinants" begin
+        # The determinant separates every wrong DT code this table has had.
+        dets = Dict("5_1" => 5, "5_2" => 7, "6_1" => 9, "6_2" => 11, "6_3" => 13,
+                    "7_1" => 7, "7_2" => 11, "7_3" => 13, "7_4" => 15, "7_5" => 17,
+                    "7_6" => 19, "7_7" => 21)
+        for (name, det) in dets
+            @test determinant(from_dt(lookup_knot(Symbol(name)).dt)) == det
+        end
+    end
+
     # -----------------------------------------------------------------------
     # HOMFLY-PT polynomial
     # -----------------------------------------------------------------------
